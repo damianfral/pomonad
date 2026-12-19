@@ -47,14 +47,13 @@ uiApp =
 
 runUI :: IO ()
 runUI = do
-  let makeVty = mkVty V.defaultConfig
-  vty <- makeVty
   bchan <- newBChan 1
   ticker <- async $ tickerLoop bchan
   let pomodoro = makePomodoro defaultSettings
   let settingsForm = makePomodoroSettingsForm defaultSettings
   let appState = AppState Ready pomodoro settingsForm
-  let runAppIO = customMain vty makeVty (Just bchan) uiApp appState
+  let makeVty = mkVty V.defaultConfig
+  let runAppIO = customMain (Just makeVty) (Just bchan) uiApp appState
   void $ runAppIO `finally` cancel ticker
 
 tickerLoop :: BChan AppEvent -> IO ()
