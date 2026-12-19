@@ -1,6 +1,4 @@
-{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DeriveGeneric #-}
-{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedLabels #-}
 {-# LANGUAGE RecordWildCards #-}
 {-# LANGUAGE NoImplicitPrelude #-}
@@ -14,7 +12,6 @@ import Brick.Forms (allFieldsValid, formState, handleFormEvent)
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (async, cancel)
 import Control.Exception (finally)
-import Data.Generics.Product
 import qualified Graphics.Vty as V
 import Graphics.Vty.CrossPlatform (mkVty)
 import Pomodoro
@@ -68,21 +65,9 @@ viewUI (AppState Ready pomodoro _) = [viewPomodoro pomodoro]
 handleEvent ::
   BrickEvent SettingsFormField AppEvent -> EventM SettingsFormField AppState ()
 handleEvent (VtyEvent (V.EvResize {})) = pure ()
-handleEvent e@(VtyEvent (V.EvKey key [])) = case key of
-  V.KChar ' ' -> zoom #pomodoro $ modify startOrPause
-  V.KChar 'r' -> do
-    gets getTyped >>= \case
-      Settings -> do
-        modify $ #pomodoro . #pomodoroSettings .~ defaultSettings
-        modify $ #settingsForm .~ makePomodoroSettingsForm defaultSettings
-      Ready -> zoom #pomodoro $ modify reset
-  V.KChar 'q' -> halt
-  V.KChar 's' -> do
-    AppState v Pomodoro {..} _ <- get
-    when (v == Ready) $ do
-      modify $ #settingsForm .~ makePomodoroSettingsForm pomodoroSettings
-      modify $ #currentView .~ Settings
-  V.KEnter -> do
+handleEvent e@(VtyEvent (V.EvKey key mods)) = case (key, mods) of
+  (V.KEsc, []) -> halt
+  (V.KEnter, []) -> do
     AppState v Pomodoro {..} form <- get
     when (v == Settings && allFieldsValid form) $ do
       let newSettings = formState form
@@ -90,8 +75,21 @@ handleEvent e@(VtyEvent (V.EvKey key [])) = case key of
       modify $ #currentView .~ Ready
       when (pomodoroState == Paused) $ do
         modify $ #pomodoro .~ makePomodoro newSettings
-  V.KEsc -> halt
-  _ -> forwardToForm e
+  _ -> do
+    v <- gets $ view #currentView
+    case (v, key, mods) of
+      (Ready, V.KChar ' ', []) -> zoom #pomodoro $ modify startOrPause
+      (Ready, V.KChar 'r', []) -> zoom #pomodoro $ modify reset
+      (Ready, V.KChar 'q', []) -> halt
+      (Ready, V.KChar 's', []) -> do
+        AppState _ Pomodoro {..} _ <- get
+        modify $ #settingsForm .~ makePomodoroSettingsForm pomodoroSettings
+        modify $ #currentView .~ Settings
+      (Settings, V.KChar 'r', [V.MCtrl]) -> do
+        modify $ #pomodoro . #pomodoroSettings .~ defaultSettings
+        modify $ #settingsForm .~ makePomodoroSettingsForm defaultSettings
+      (Settings, _, _) -> forwardToForm e
+      _ -> pure ()
 handleEvent (AppEvent Tick) = do
   modify $ #pomodoro %~ tick
   phase <- gets $ view $ #pomodoro . #pomodoroPhase
